@@ -1,0 +1,403 @@
+---
+title: "XIX Diplomado en Geomática 2026"
+subtitle: "Ejercicios del Módulo 12 Introducción a la Geo computación con R"
+author:
+  - name: "M.C. Jorge Guillermo Rodríguez Herrera"
+    affiliation: "Estudiante"
+date: today
+format:
+  pdf:
+    toc: true
+    number-sections: true
+    colorlinks: true
+    documentclass: article
+    geometry:
+      - top=20mm
+      - bottom=20mm
+      - left=20mm
+      - right=20mm
+editor_options:
+  chunk_output_type: console
+---
+
+# Ejercicio 1
+
+
+Calcula las estadísticas mediana y **m.a.d. (median absolute deviation)** para 
+cada variable físico-químicas del dataset **CAlCOFI**. Resume tus estadísticas en
+una tabla. Comenta las diferencias entre esta tabla y la que hicimos en clase
+
+
+## Instalar las librerías necesarias
+
+Como primer paso se van a instalar todas las librerías necesarias para este 
+trabajo, para esto vamos a emplear la función de `library()`
+
+```{r, warning=FALSE, message = FALSE}
+pacman::p_load( 
+  tidyverse, sf, tmap, leaflet, mapview, RODBC, climatol, maps, mapdata,
+  RColorBrewer, terra, spData, htmltools, Hmisc, DataExplorer, corrplot,
+  devtools, xts, hydroTSM, tinytex, latexpdf, gt, gtExtras, skimr,
+  knitr, kableExtra, ggcorrplot, readr, dplyr, here
+)
+```
+
+
+## Leer los datos de salida de **CALCOFI**
+
+
+Cargar los datos de **CALCOFI** y ver las primeras 10 observaciones del *data frame*
+
+```{r, warning=FALSE, message = FALSE}
+calcofi <- read_csv(here("data", "datos_calcofi.csv"));
+head(calcofi)
+```
+
+
+Realizar un subset de los datos de **CALCOFI**, quitando las variabels de:
+
+    - Cst_Cnt
+    - Bottom_D
+    - IntChl 
+    - Water_density_class
+    - mean_Phaeop
+    
+    
+```{r, warning=FALSE, message = FALSE}
+calcofi_subset <- calcofi |> 
+  dplyr::select(- c(Cst_Cnt, Bottom_D, IntChl, Water_density_class,
+                    mean_Phaeop))
+
+
+glimpse(calcofi_subset)
+```
+
+
+
+Renombrar las variables de:
+
+    - Profundidad = Depth_zone
+    - ChlorA = mean_ChlorA
+    - NO2 = mean_NO2uM
+    - NO3 = mean_NO3uM
+    - Oxy = mean_O2ml_L
+    - OxySat = mean_O2Sat
+    - PO4 = mean_PO4uM
+    - Salinidad = mean_Salnty
+    - SiO3 = mean_SiO3uM
+    - Temperatur = mean_T_degC
+    - Lat = Lat_Dec
+    - Lon = Lon_Dec
+    - Trimestre = Quarter
+    - Dist_costa_cat = Dist_cat
+
+          
+```{r, warning=FALSE, message = FALSE}
+calcofi_subset <- calcofi_subset |> 
+  dplyr::rename(Profundidad = Depth_zone,
+                ChlorA = mean_ChlorA,
+                NO2 = mean_NO2uM,
+                NO3 = mean_NO3uM,
+                Oxy = mean_O2ml_L,
+                OxySat = mean_O2Sat,
+                PO4 = mean_PO4uM,
+                Salinidad = mean_Salnty,
+                SiO3 = mean_SiO3uM ,
+                Temperatura = mean_T_degC,
+                Lat = Lat_Dec,
+                Lon = Lon_Dec,
+                Trimestre = Quarter,
+                Dist_costa_cat = Dist_cat)
+```
+
+
+Realizar un filtro del data frame de `calcofi_subset` con las variables de:
+
+    - Trimestre = 2
+    - Profundidad = Very shallow
+    - Dist_costa_cat = Costera
+    
+    
+Y una selección co las variables:
+
+    - ChlorA
+    - NO2
+    - NO3
+    - Oxy
+    - OxySat
+    - PO4
+    - Salinidad
+    - SiO3
+    - Temperatura
+
+
+```{r, warning=FALSE, message = FALSE}
+calcofi_q2_veryshallow_oceanica_fisica <- calcofi_subset |> 
+  dplyr::filter(Trimestre == 2, Profundidad == "Very shallow",
+                Dist_costa_cat == "Costera") |> 
+  dplyr::select(ChlorA, NO2, NO3, Oxy, OxySat, PO4, Salinidad,
+                SiO3, Temperatura)
+```
+
+
+Generar una tabla  calculando el **MAD** y la **Mediana** de las variables 
+```{r, warning=FALSE, message = FALSE}
+resumen_tabla <- data.frame(
+  Mad = sapply(calcofi_q2_veryshallow_oceanica_fisica, mad),
+  Mediana = sapply(calcofi_q2_veryshallow_oceanica_fisica, median)
+)
+```
+
+
+Generar una tabla con la función de `kable()` del **data frame** de
+*resumen_tabla*, añadir títulos y dar formato.
+```{r, warning=FALSE, message = FALSE}
+kable(resumen_tabla)
+kable(resumen_tabla,
+      caption = "Estdístias descriptivas de variables Físicas") |> 
+  kable_styling(
+    bootstrap_options = c("striped", "hover"),
+    full_width = FALSE, position = "center"
+  )
+
+
+
+names(resumen_tabla) <- gsub(".*_", "", names(resumen_tabla))
+
+
+kable(resumen_tabla, digits = 2,
+      caption = "Estdístias descriptivas de variables Físico Químicas de CALCOFI") |> 
+  kable_styling(
+    bootstrap_options = c("striped", "hover"),
+    full_width = FALSE, position = "center"
+  ) |> 
+  add_header_above(c(" " = 1, "Estadísticas descriptivas" = 2)) 
+```
+
+
+
+
+# Ejercicio 2
+
+Filtra el dataset CalCOFI para retener las observaciones correspondientes al 
+primer trimestre, a profundidad **Deep y a distancia Oceánica de la costa**. Usa 
+este subconjunto de observaciones para: *Calcular (y graficar) la matriz de* 
+*correlaciones* entre todas las variables físico químicas filtradas. Producir una 
+gráfica de la temperatura promedio anual.
+
+
+
+Filtrar y selecciónar la sigueinte variables:
+
+Realizar un filtro del data frame de `calcofi_subset` con las variables de:
+
+    - Trimestre = 2
+    - Profundidad = Very shallow
+    - Dist_costa_cat = Costera
+    
+    
+Y una selección co las variables:
+
+    - ChlorA
+    - NO2
+    - NO3
+    - Oxy
+    - OxySat
+    - PO4
+    - Salinidad
+    - SiO3
+    - Temperatura
+    
+
+Generar la matriz de correlación con la función de `cor()` y generar la matriz 
+de datos de correlación y guardarlo en la varible de **corMat**
+```{r, warning=FALSE, message = FALSE}
+calcofi_tri_prof_oceanica_02 <- calcofi_subset |> 
+  dplyr::filter(Trimestre == 1, Profundidad == "Deep",
+                Dist_costa_cat == "Oceánica") |> 
+  dplyr::select(ChlorA, NO2, NO3, Oxy, OxySat, PO4, Salinidad,
+                SiO3, Temperatura, Year)
+
+
+corMat_02 <- cor(calcofi_tri_prof_oceanica_02)
+
+```
+
+
+Plotear la variable **corMat_02** con la función de `ggcorrplot()`, para ver la 
+correlación de las variables entre si
+```{r, warning=FALSE, message = FALSE}
+ggcorrplot(corMat_02,
+           hc.order = TRUE,
+           type = "lower",
+           lab = TRUE,
+           lab_size = 3,
+           colors = c("red", "white", "blue", "darkblue",
+                      title = "Matriz de correlación entre variables Ejercicio 02"))
+```
+
+
+La mayor correlación se presenta en las variabels de *PO4* y *SIO3* con **0.89**
+
+
+```{r, warning=FALSE, message = FALSE}
+# Calcular el proemdio anual de la temperatura 
+temp_anual_02 <- calcofi_tri_prof_oceanica_02 |> 
+  group_by(Year) |> 
+  summarise(
+    temp_mean_02 = mean(Temperatura)
+  )
+
+
+ggplot(data = temp_anual_02, mapping = aes(x = Year, y = temp_mean_02)) +
+  geom_line(color = "blue") +
+  geom_point(color = "red") +
+  scale_x_continuous(
+    # Define marcas principales cada 2 años (ajusta 'by' según prefieras)
+    breaks = seq(min(temp_anual_02$Year, na.rm = TRUE), 
+                 max(temp_anual_02$Year, na.rm = TRUE), 
+                 by = 2),
+    # Define marcas secundarias (líneas tenues) cada año
+    minor_breaks = seq(min(temp_anual_02$Year, na.rm = TRUE), 
+                       max(temp_anual_02$Year, na.rm = TRUE), 
+                       by = 1))+
+  labs(title = "Temperatura meda anual Ejercicio 02", x = "Fecha", 
+       y = "Temperatura en (°C)") +
+  theme_bw()
+```
+
+
+Se puede observar que en la temperatura media alta más alta se presenta en el 
+año de 1998 mientras que la temperatura media baja más baja se presenta se 
+presenta en el 2013.
+
+# Ejercicio 3
+Realiza un mapa dinámico mostrando los puntos de toma de muestra del proyecto 
+**CalCOFI** correspondientes a profundidad Very shallow y a distancia Costera. 
+`¿Notas algo raro en esta visualización?`
+
+
+Cargar los datos 
+```{r, warning=FALSE, message = FALSE}
+coast_03 <- st_read("data/ne_10m_coastline/ne_10m_coastline.shp")
+```
+
+
+```{r, warning=FALSE, message = FALSE}
+# Recorte con referencia a proyecto calcofi
+bbox_calcofi_03 <- st_bbox(calcofi_subset |> 
+                             dplyr::select(Lat, Lon) |> 
+                             st_as_sf(coords = c("Lon", "Lat"),
+                                      crs = st_crs(4326)))
+
+
+coast_crep_03 <- st_crop(coast_03, bbox_calcofi_03)
+
+
+# Calcofi_subset como objeto sf
+calcofi_sf_03 <- st_as_sf(calcofi_subset,
+                          coords = c("Lon", "Lat"),
+                          crs = st_crs(4326))
+
+
+
+plot(calcofi_sf_03)
+
+
+calcofi_sf_03_fil <- calcofi_sf_03 |> 
+  dplyr::filter(Profundidad == "Very shallow", 
+                Dist_costa_cat == "Costera")
+
+calcofi_sf_03_fil <- calcofi_sf_03 |> 
+  dplyr::filter(Profundidad == "Very shallow")
+
+calcofi_sf_03_fil_00 <- calcofi_sf_03 |> 
+  dplyr::filter(Profundidad == "Shallow")
+```
+
+
+```{r, warning=FALSE, message = FALSE}
+# mapview(coast_crep_03, color = "black") +
+#   mapview(calcofi_sf_03_fil, col.regions = "blue", layer.name = "Very Shallow - Costera")
+```
+
+
+
+# Ejercicio 4: Filtrar por fecha de incorporación
+
+  - Usa la columna _Fecha de incorporación al DENUE_.
+
+  - Filtra los cines que se incorporaron después de 2015.
+
+  - Grafica con ```ggplot``` el número de cines incorporados por año.
+
+Reflexiona: ¿hay un patrón de crecimiento o estancamiento?
+
+
+Cargar los datos de los cines que se encuentran en formato .csv (**cinesCDMX**)
+```{r, warning=FALSE, message = FALSE}
+csvFILES <- list.files(path = here("data", "cinesCDMX"),
+                       pattern = ".csv",
+                       full.names = TRUE)
+
+cines <- read_csv(file = csvFILES,
+                  locale = locale(encoding = "latin1"))
+```
+
+
+Cargar las colonias en formato .shp de las colonias de ciudad de México
+```{r, warning=FALSE, message = FALSE}
+shpFILES <- list.files(path = here("data", "cinesCDMX", "coloniascdmx"),
+                       pattern = ".shp",
+                       full.names = TRUE)
+
+SHP <- st_read( shpFILES )
+```
+
+
+
+Filtrar cines incorporados después de 2015, seleccionando la columna de 
+*Fecha de incorporación al DENUE* y a su vez vamos a extraer los 4 caracteres de
+la columna de *Fecha de incorporación al DENUE* para con ello tener solo la fecha
+anual y aplicar un filtro para los cines con una fecha mayor al 2015
+```{r, warning=FALSE, message = FALSE}
+cines_filtrados <- cines %>%
+  mutate(anio = as.numeric(substr(`Fecha de incorporación al DENUE`, 1, 4))) %>%
+  filter(anio > 2015)
+```
+
+
+
+Realizar el calculo de la frecuencia por año a partir de la columna de anio
+```{r, warning=FALSE, message = FALSE}
+cines_por_anio <- cines_filtrados %>%
+  count(anio)
+```
+
+
+Por último vamos a graficar la cantidad de cines que hay al año en Ciudad de 
+México
+```{r, warning=FALSE, message = FALSE}
+ggplot(cines_por_anio, aes(x = factor(anio), y = n)) +
+  geom_col(fill = "#1f77b4", width = 0.65) +
+  geom_text(aes(label = n), vjust = -0.5, fontface = "bold", size = 3.5) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    title = "Cines de la CDMX incorporados al DENUE (post-2015)",
+    x = "Año de incorporación",
+    y = "Número de cines",
+    caption = "Fuente: DENUE - INEGI"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 13),
+    panel.grid.major.x = element_blank()
+  )
+```
+
+
+Se puede observar que en el año 2019 se presentó un aumento bastante fuerte
+en la construcción de los cines sin embargo se puede observar que a partir de
+ese año (2020) baja la construcción de estos, que posiblemente se pueda deberse a la 
+pandemia de COVID 19 que inicio en febrero del año 2020.
+
